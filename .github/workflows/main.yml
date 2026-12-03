@@ -55,12 +55,15 @@ jobs:
           java-version: '17'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          # The old "tools" SDK package is no longer published by Google.
+          # setup-android installs command-line tools automatically.
+          packages: 'platform-tools'
 
       - name: Install Android API 37
         run: |
-          yes | sdkmanager --licenses
-          sdkmanager "platforms;android-37" "build-tools;36.0.0"
+          sdkmanager --install "platforms;android-37"
 
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
