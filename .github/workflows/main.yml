@@ -12,22 +12,40 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - name: Download project ZIP from latest Release
+      - name: Install GitHub CLI and download project ZIP from latest Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           mkdir -p source
-          gh release download --repo "$GITHUB_REPOSITORY" --latest \
+
+          # gh release download does not support --latest.
+          # Resolve the latest release tag first, then download its asset.
+          RELEASE_TAG="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq '.tagName')"
+          echo "Latest release tag: $RELEASE_TAG"
+
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[].name'
+
+          gh release download "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
             --pattern "DownLink_Android_Project_FIXED.zip" \
             --dir source
+
           test -s source/DownLink_Android_Project_FIXED.zip
           unzip -q source/DownLink_Android_Project_FIXED.zip -d source/unpacked
 
       - name: Locate project root
         id: project
         run: |
+          set -euo pipefail
           PROJECT_DIR="$(find "$GITHUB_WORKSPACE/source/unpacked" -name settings.gradle.kts -printf '%h\n' | head -n 1)"
-          test -n "$PROJECT_DIR"
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "Could not find settings.gradle.kts inside the downloaded ZIP."
+            find "$GITHUB_WORKSPACE/source/unpacked" -maxdepth 3 -type f | head -100
+            exit 1
+          fi
+          echo "Project directory: $PROJECT_DIR"
           echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
@@ -41,8 +59,8 @@ jobs:
 
       - name: Install Android API 37
         run: |
-          sdkmanager "platforms;android-37" "build-tools;36.0.0"
           yes | sdkmanager --licenses
+          sdkmanager "platforms;android-37" "build-tools;36.0.0"
 
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
