@@ -8,13 +8,27 @@ permissions:
 
 jobs:
   build:
-    name: Build DownLink from Release ZIP
+    name: Download Release ZIP and build APKs
     runs-on: ubuntu-latest
     timeout-minutes: 90
-
     steps:
-      - name: Checkout workflow repository
-        uses: actions/checkout@v4
+      - name: Download project ZIP from latest Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p source
+          gh release download --repo "$GITHUB_REPOSITORY" --latest \
+            --pattern "DownLink_Android_Project_FIXED.zip" \
+            --dir source
+          test -s source/DownLink_Android_Project_FIXED.zip
+          unzip -q source/DownLink_Android_Project_FIXED.zip -d source/unpacked
+
+      - name: Locate project root
+        id: project
+        run: |
+          PROJECT_DIR="$(find "$GITHUB_WORKSPACE/source/unpacked" -name settings.gradle.kts -printf '%h\n' | head -n 1)"
+          test -n "$PROJECT_DIR"
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -22,44 +36,28 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle 8.13
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android API 37
+        run: |
+          sdkmanager "platforms;android-37" "build-tools;36.0.0"
+          yes | sdkmanager --licenses
+
+      - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.13'
+          gradle-version: '9.3.1'
 
-      - name: Download project ZIP from latest GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/downlink-source"
-          gh release download --repo "$GITHUB_REPOSITORY" --pattern "DownLink_Android_Project_v0.1.0.zip" --dir "$RUNNER_TEMP/downlink-source"
-
-      - name: Extract project and locate Gradle root
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/downlink-extracted"
-          unzip -q "$RUNNER_TEMP/downlink-source/DownLink_Android_Project_v0.1.0.zip" -d "$RUNNER_TEMP/downlink-extracted"
-          PROJECT_DIR="$(find "$RUNNER_TEMP/downlink-extracted" -type f -name settings.gradle.kts -printf '%h\n' | head -n 1)"
-          if [ -z "$PROJECT_DIR" ] || [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
-            echo "Could not find the DownLink Android project in the Release ZIP."
-            exit 1
-          fi
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-      - name: Build Debug and Release APKs
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$PROJECT_DIR"
-          gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleRelease
+      - name: Build debug and release APKs
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleRelease
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: DownLink-APK-v0.1.0
+          name: DownLink-APK-v0.1.0-api37
           if-no-files-found: error
           path: |
-            ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
-            ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/app-release-unsigned.apk
-
+            ${{ steps.project.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
+            ${{ steps.project.outputs.dir }}/app/build/outputs/apk/release/app-release-unsigned.apk
