@@ -15,6 +15,7 @@ jobs:
       - name: Download project ZIP from latest Release
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
           set -euo pipefail
           mkdir -p source
@@ -30,12 +31,13 @@ jobs:
 
       - name: Locate project root
         id: project
+        shell: bash
         run: |
           set -euo pipefail
           PROJECT_DIR="$(find "$GITHUB_WORKSPACE/source/unpacked" -name settings.gradle.kts -printf '%h\n' | head -n 1)"
           if [ -z "$PROJECT_DIR" ]; then
             echo "Could not find settings.gradle.kts inside the downloaded ZIP."
-            find "$GITHUB_WORKSPACE/source/unpacked" -maxdepth 4 -type f | head -100
+            find "$GITHUB_WORKSPACE/source/unpacked" -maxdepth 5 -type f | head -100
             exit 1
           fi
           echo "Project directory: $PROJECT_DIR"
@@ -59,19 +61,14 @@ jobs:
             "build-tools;37.0.0" \
             "platform-tools"
           yes | sdkmanager --licenses >/dev/null || true
-
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           if [ -z "$SDK_ROOT" ]; then
             echo "ANDROID_HOME and ANDROID_SDK_ROOT are not set."
             exit 1
           fi
-
-          # Android's API 37 platform is published with a minor-version
-          # directory (android-37.0), while compileSdk=37 looks for android-37.
-          # Add the expected directory alias without changing the installed SDK.
           PLATFORM_DIR="$(find "$SDK_ROOT/platforms" -maxdepth 1 -type d -name 'android-37.*' -print | sort -V | tail -n 1)"
           if [ -z "$PLATFORM_DIR" ]; then
-            echo "Android API 37 platform was not installed. Installed platforms:"
+            echo "Android API 37 platform was not installed."
             find "$SDK_ROOT/platforms" -maxdepth 1 -mindepth 1 -type d -printf '%f\n' || true
             exit 1
           fi
@@ -93,7 +90,7 @@ jobs:
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: DownLink-APK-v0.1.0-api37
+          name: DownLink-APK-v0.1.1
           if-no-files-found: error
           path: |
             ${{ steps.project.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
