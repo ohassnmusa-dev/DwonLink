@@ -12,26 +12,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - name: Install GitHub CLI and download project ZIP from latest Release
+      - name: Download project ZIP from latest Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p source
-
-          # gh release download does not support --latest.
-          # Resolve the latest release tag first, then download its asset.
           RELEASE_TAG="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq '.tagName')"
           echo "Latest release tag: $RELEASE_TAG"
-
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets \
-            --jq '.assets[].name'
-
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'
           gh release download "$RELEASE_TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --pattern "DownLink_Android_Project_FIXED.zip" \
             --dir source
-
           test -s source/DownLink_Android_Project_FIXED.zip
           unzip -q source/DownLink_Android_Project_FIXED.zip -d source/unpacked
 
@@ -42,7 +35,7 @@ jobs:
           PROJECT_DIR="$(find "$GITHUB_WORKSPACE/source/unpacked" -name settings.gradle.kts -printf '%h\n' | head -n 1)"
           if [ -z "$PROJECT_DIR" ]; then
             echo "Could not find settings.gradle.kts inside the downloaded ZIP."
-            find "$GITHUB_WORKSPACE/source/unpacked" -maxdepth 3 -type f | head -100
+            find "$GITHUB_WORKSPACE/source/unpacked" -maxdepth 4 -type f | head -100
             exit 1
           fi
           echo "Project directory: $PROJECT_DIR"
@@ -54,16 +47,39 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
+      - name: Set up Android command-line tools
         uses: android-actions/setup-android@v4
-        with:
-          # The old "tools" SDK package is no longer published by Google.
-          # setup-android installs command-line tools automatically.
-          packages: 'platform-tools'
 
-      - name: Install Android API 37
+      - name: Install Android API 37 SDK platform and Build Tools
+        shell: bash
         run: |
-          sdkmanager --install "platforms;android-37"
+          set -euo pipefail
+          sdkmanager --install \
+            "platforms;android-37.0" \
+            "build-tools;37.0.0" \
+            "platform-tools"
+          yes | sdkmanager --licenses >/dev/null || true
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_ROOT" ]; then
+            echo "ANDROID_HOME and ANDROID_SDK_ROOT are not set."
+            exit 1
+          fi
+
+          # Android's API 37 platform is published with a minor-version
+          # directory (android-37.0), while compileSdk=37 looks for android-37.
+          # Add the expected directory alias without changing the installed SDK.
+          PLATFORM_DIR="$(find "$SDK_ROOT/platforms" -maxdepth 1 -type d -name 'android-37.*' -print | sort -V | tail -n 1)"
+          if [ -z "$PLATFORM_DIR" ]; then
+            echo "Android API 37 platform was not installed. Installed platforms:"
+            find "$SDK_ROOT/platforms" -maxdepth 1 -mindepth 1 -type d -printf '%f\n' || true
+            exit 1
+          fi
+          if [ ! -e "$SDK_ROOT/platforms/android-37" ]; then
+            ln -s "$(basename "$PLATFORM_DIR")" "$SDK_ROOT/platforms/android-37"
+          fi
+          echo "Using API 37 platform: $PLATFORM_DIR"
+          ls -la "$SDK_ROOT/platforms" | grep 'android-37'
 
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
