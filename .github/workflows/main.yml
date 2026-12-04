@@ -90,7 +90,7 @@ jobs:
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: DownLink-APK-v0.1.1
+          name: DownLink-APK-v0.1.2
           if-no-files-found: error
           path: |
             ${{ steps.project.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
